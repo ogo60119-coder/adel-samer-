@@ -1,0 +1,177 @@
+```html
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منصة عادل سمير التعليمية 📐</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; background: #020617; color: white; }
+        .glass { background: #0f172a; border: 1px solid #1e293b; border-radius: 2rem; }
+        .gold-text { background: linear-gradient(135deg, #fbbf24, #d97706); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .input-box { background: #1e293b; border: 2px solid #334155; color: white; outline: none; transition: 0.3s; }
+        .input-box:focus { border-color: #fbbf24; }
+        .btn-gold { background: linear-gradient(135deg, #fbbf24, #d97706); color: #020617; font-weight: 900; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+
+    <div class="w-full max-w-md flex justify-between items-center my-6">
+        <h1 class="text-xl font-black gold-text">مستر عادل سمير 📐</h1>
+        <div id="status" class="flex items-center gap-2 bg-slate-900 px-3 py-1 rounded-full border border-slate-800">
+            <div id="dot" class="w-2 h-2 rounded-full bg-red-500"></div>
+            <span id="stText" class="text-[10px] font-bold text-slate-500">OFFLINE</span>
+        </div>
+    </div>
+
+    <div id="formUI" class="w-full max-w-md glass p-6 shadow-2xl space-y-4">
+        <div class="text-center">
+            <h2 class="text-xl font-black">حجز المواعيد (جميع المراحل)</h2>
+            <p class="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">المستقبل يبدأ من هنا</p>
+        </div>
+
+        <input type="text" id="name" placeholder="اسم الطالب بالكامل" class="input-box w-full p-4 rounded-xl font-bold">
+        <input type="tel" id="phone" placeholder="رقم موبايل ولي الأمر" class="input-box w-full p-4 rounded-xl font-bold text-left" dir="ltr">
+
+        <select id="stage" class="input-box w-full p-4 rounded-xl font-bold text-sm appearance-none">
+            <option value="">اختر المرحلة الدراسية</option>
+            <option value="primary">الابتدائية (رابعة - سادسة)</option>
+            <option value="middle">الإعدادية (أولى - تالتة)</option>
+            <option value="secondary">الثانوية (أولى - تالتة)</option>
+        </select>
+
+        <select id="grade" class="hidden input-box w-full p-4 rounded-xl font-bold text-sm appearance-none"></select>
+
+        <select id="center" class="hidden input-box w-full p-4 rounded-xl font-bold text-sm appearance-none">
+            <option value="">اختر السنتر</option>
+            <option value="بولا">سنتر بولا</option>
+            <option value="توني">سنتر توني</option>
+        </select>
+
+        <div id="slotArea" class="hidden space-y-2">
+            <p class="text-[10px] font-black text-amber-500 mr-1">المواعيد المتاحة:</p>
+            <div id="slotGrid" class="grid grid-cols-1 gap-2"></div>
+        </div>
+
+        <button id="subBtn" disabled class="btn-gold w-full py-5 rounded-xl text-lg shadow-xl disabled:opacity-30">تأكيد الحجز</button>
+    </div>
+
+    <div id="doneUI" class="hidden w-full max-w-md glass p-10 text-center">
+        <div class="text-5xl mb-4">✨</div>
+        <h2 class="text-2xl font-black gold-text mb-2">تم التسجيل بنجاح!</h2>
+        <p class="text-slate-400 text-sm mb-6">نشوفك في الحصة يا بطل</p>
+        <button onclick="location.reload()" class="text-slate-600 text-xs font-black underline">حجز جديد</button>
+    </div>
+
+    <button id="admShow" class="mt-10 text-[9px] text-slate-800 font-black tracking-[.6em]">ADMIN PANEL</button>
+    <div id="admUI" class="hidden w-full max-w-md mt-4 space-y-2 max-h-60 overflow-y-auto" id="dataList"></div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+        const config = JSON.parse(__firebase_config);
+        const app = initializeApp(config);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        const DB_ID = "adel_samir_omni_system_2026";
+
+        const GRADES = {
+            primary: ["رابعة ابتدائي", "خامسة ابتدائي", "سادسة ابتدائي"],
+            middle: ["أولى إعدادي", "تانية إعدادي", "تالتة إعدادي"],
+            secondary: ["أولى ثانوي", "تانية ثانوي", "تالتة ثانوي"]
+        };
+
+        const SLOTS = {
+            "رابعة ابتدائي": {"بولا": ["الأحد 3م"], "توني": ["الاثنين 3م"]},
+            "أولى ثانوي": {"بولا": ["السبت 4م", "الاثنين 6م"], "توني": ["الأحد 7م"]},
+            // كمل باقي المواعيد هنا بنفس الطريقة
+        };
+
+        let ready = false; let selSlot = "";
+
+        onAuthStateChanged(auth, u => {
+            if(u) {
+                ready = true;
+                document.getElementById('dot').classList.replace('bg-red-500', 'bg-emerald-500');
+                document.getElementById('stText').innerText = "ONLINE";
+                load();
+            }
+        });
+        signInAnonymously(auth);
+
+        const stage = document.getElementById('stage');
+        const grade = document.getElementById('grade');
+        const center = document.getElementById('center');
+        const grid = document.getElementById('slotGrid');
+        const btn = document.getElementById('subBtn');
+
+        stage.onchange = () => {
+            grade.innerHTML = '<option value="">اختر السنة الدراسية</option>';
+            if(stage.value) {
+                GRADES[stage.value].forEach(g => grade.innerHTML += `<option value="${g}">${g}</option>`);
+                grade.classList.remove('hidden');
+            } else {
+                grade.classList.add('hidden');
+                center.classList.add('hidden');
+            }
+        };
+
+        grade.onchange = () => grade.value ? center.classList.remove('hidden') : center.classList.add('hidden');
+        
+        center.onchange = () => {
+            grid.innerHTML = ""; selSlot = ""; btn.disabled = true;
+            const mySlots = SLOTS[grade.value]?.[center.value] || ["مواعيد افتراضية: السبت 10ص", "مواعيد افتراضية: الثلاثاء 4م"];
+            
+            document.getElementById('slotArea').classList.remove('hidden');
+            mySlots.forEach(t => {
+                const d = document.createElement('div');
+                d.className = "p-4 rounded-xl bg-slate-800 border-2 border-transparent font-bold text-sm cursor-pointer";
+                d.innerText = t;
+                d.onclick = () => {
+                    document.querySelectorAll('#slotGrid div').forEach(x => x.style.borderColor="transparent");
+                    d.style.borderColor = "#fbbf24"; selSlot = t; btn.disabled = false;
+                };
+                grid.appendChild(d);
+            });
+        };
+
+        btn.onclick = async () => {
+            if(!ready) return;
+            const nv = document.getElementById('name').value;
+            const pv = document.getElementById('phone').value;
+            if(!nv || !pv || !selSlot) return;
+            btn.disabled = true; btn.innerText = "جاري الحجز...";
+            try {
+                await addDoc(collection(db, 'artifacts', DB_ID, 'public', 'data', 'all'), {
+                    n: nv, p: pv, g: grade.value, c: center.value, s: selSlot, t: serverTimestamp()
+                });
+                document.getElementById('formUI').classList.add('hidden');
+                document.getElementById('doneUI').classList.remove('hidden');
+            } catch(e) { btn.disabled = false; }
+        };
+
+        function load() {
+            onSnapshot(collection(db, 'artifacts', DB_ID, 'public', 'data', 'all'), s => {
+                const ui = document.getElementById('admUI'); ui.innerHTML = "";
+                s.forEach(d => {
+                    const i = d.data();
+                    const el = document.createElement('div');
+                    el.className = "glass p-4 text-[10px] flex justify-between items-center";
+                    el.innerHTML = `<div><p>${i.n}</p><p class="text-slate-500">${i.g} | ${i.s}</p></div><button onclick="window.del('${d.id}')">X</button>`;
+                    ui.appendChild(el);
+                });
+            });
+        }
+        window.del = id => deleteDoc(doc(db, 'artifacts', DB_ID, 'public', 'data', 'all', id));
+        document.getElementById('admShow').onclick = () => document.getElementById('admUI').classList.toggle('hidden');
+    </script>
+</body>
+</html>
+
+
+```
+  
